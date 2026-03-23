@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Liability Land</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        :root {
+            --bg-color: #1a1a24;
+            --ui-bg: #2a2a35;
+            --text-main: #00ffcc;
+            --text-alert: #ff3366;
+            --concrete: #bbbbcc;
+            --metal: #444455;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: white;
+            font-family: 'Press Start 2P', monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        header {
+            width: 100%;
+            padding: 15px 0;
+            background-color: var(--ui-bg);
+            text-align: center;
+            border-bottom: 4px solid var(--metal);
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 24px;
+            color: var(--text-alert);
+            text-shadow: 2px 2px 0px #000;
+        }
+
+        .stats {
+            display: flex;
+            gap: 20px;
+            font-size: 14px;
+        }
+
+        .money { color: #00ff00; }
+        .guests { color: #ffff00; }
+
+        #game-container {
+            display: flex;
+            margin-top: 20px;
+            gap: 20px;
+        }
+
+        canvas {
+            background-color: var(--concrete);
+            border: 8px solid var(--metal);
+            border-bottom: 8px solid #222; /* Open front of storage unit */
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            image-rendering: pixelated;
+            cursor: crosshair;
+        }
+
+        #toolbar {
+            width: 280px;
+            background-color: var(--ui-bg);
+            border: 4px solid var(--metal);
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            height: 520px;
+            overflow-y: auto;
+        }
+
+        .tool-btn {
+            background-color: #333;
+            color: white;
+            border: 2px solid #555;
+            padding: 10px;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 10px;
+            cursor: pointer;
+            text-align: left;
+            transition: 0.1s;
+            flex-shrink: 0;
+        }
+
+        .tool-btn:hover {
+            background-color: #444;
+            border-color: var(--text-main);
+        }
+
+        .tool-btn.active {
+            background-color: #225544;
+            border-color: #00ff00;
+        }
+
+        .ride-name { display: block; font-size: 12px; margin-bottom: 5px; color: var(--text-main); }
+        .ride-desc { display: block; font-size: 8px; color: #aaa; line-height: 1.4; }
+        .ride-cost { color: #00ff00; }
+
+        #rides-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            flex-shrink: 0;
+        }
+
+        #log {
+            margin-top: auto;
+            height: 120px;
+            min-height: 120px;
+            flex-shrink: 0;
+            background-color: #000;
+            border: 2px solid #333;
+            padding: 5px;
+            font-size: 8px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .log-entry { color: #ccc; }
+        .log-entry.bad { color: var(--text-alert); }
+        .log-entry.good { color: #00ff00; }
+
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>LIABILITY LAND</h1>
+        <div class="stats">
+            <div class="money">FUNDS: $<span id="money-display">1000</span></div>
+            <div class="guests">GUESTS: <span id="guest-display">0</span></div>
+        </div>
+    </header>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="480" height="540"></canvas>
+        
+        <div id="toolbar">
+            <button class="tool-btn active" data-tool="grass">
+                <span class="ride-name">Lay Fake Grass</span>
+                <span class="ride-desc">Cost: $5<br>Guests will only walk on this.</span>
+            </button>
+            <button class="tool-btn" data-tool="repair">
+                <span class="ride-name">Duct Tape (Repair)</span>
+                <span class="ride-desc">Click broken rides to fix them before lawsuits happen.</span>
+            </button>
+            <button class="tool-btn" data-tool="demolish">
+                <span class="ride-name">Demolish</span>
+                <span class="ride-desc">Clear paths or rides. No refunds.</span>
+            </button>
+            
+            <div style="border-top: 2px solid #555; margin: 5px 0;"></div>
+            
+            <div id="rides-list">
+                <!-- Populated by JS -->
+            </div>
+
+            <div id="log">
+                <div class="log-entry">Welcome to your storage unit! Buy some sketchy rides.</div>
+            </div>
+        </div>
+    </div>
+
+<script>
+    // --- GAME DATA & CONFIG ---
+    const TILE_SIZE = 30;
+    const COLS = 16; // 480 / 30
+    const ROWS = 18; // 540 / 30
+    const ENTRANCE_X = 7;
+    const ENTRANCE_Y = 17;
+
+    const RIDES = {
+        slide: {
+            id: 'slide', name: "Shein Slide", 
+            cost: 50, ticketPrice: 2, size: 1, color: "#00ff00", icon: "🛝", 
+            breakChance: 0.001, repairCost: 10, desc: "Plastic burns guaranteed."
+        },
+        bounce: {
+            id: 'bounce', name: "Wish.com Bounce Castle", 
+            cost: 150, ticketPrice: 5, size: 2, color: "#ff00ff", icon: "🎪", 
+            breakChance: 0.002, repairCost: 20, desc: "Smells like factory chemicals."
+        },
+        teacups: {
+            id: 'teacups', name: "Temu Teacups", 
+            cost: 350, ticketPrice: 15, size: 2, color: "#00ffff", icon: "☕", 
+            breakChance: 0.005, repairCost: 50, desc: "Spinning slightly off-axis."
+        },
+        ferris: {
+            id: 'ferris', name: "Alibaba Wheel", 
+            cost: 800, ticketPrice: 35, size: 3, color: "#ffff00", icon: "🎡", 
+            breakChance: 0.008, repairCost: 100, desc: "Missing a few bolts."
+        },
+        twister: {
+            id: 'twister', name: "Temu Twister", 
+            cost: 1200, ticketPrice: 50, size: 3, color: "#ff8800", icon: "🌪️", 
+            breakChance: 0.012, repairCost: 200, desc: "Will scramble your organs."
+        },
+        coaster: {
+            id: 'coaster', name: "Backyard Coaster", 
+            cost: 2000, ticketPrice: 80, size: 4, color: "#ff0000", icon: "🎢", 
+            breakChance: 0.015, repairCost: 300, desc: "Major liability hazard."
+        },
+        drop: {
+            id: 'drop', name: "AliExpress Drop", 
+            cost: 3000, ticketPrice: 120, size: 2, color: "#8800ff", icon: "🗼", 
+            breakChance: 0.020, repairCost: 500, desc: "The brakes are optional."
+        }
+    };
+
+    // --- STATE ---
+    let money = 1000;
+    let currentTool = 'grass';
+    let grid = Array(COLS).fill(null).map(() => Array(ROWS).fill(0)); // 0: empty, 1: path, object: ride ref
+    let placedRides = [];
+    let guests = [];
+    let floatingTexts = [];
+    let frameCount = 0;
+
+    // --- DOM ELEMENTS ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const moneyDisplay = document.getElementById('money-display');
+    const guestDisplay = document.getElementById('guest-display');
+    const ridesList = document.getElementById('rides-list');
+    const logDiv = document.getElementById('log');
+    const toolBtns = document.querySelectorAll('.tool-btn');
+
+    // --- INITIALIZATION ---
+    function init() {
+        // Build ride buttons
+        Object.values(RIDES).forEach(ride => {
+            const btn = document.createElement('button');
+            btn.className = 'tool-btn';
+            btn.dataset.tool = 'ride_' + ride.id;
+            btn.innerHTML = `
+                <span class="ride-name">${ride.icon} ${ride.name}</span>
+                <span class="ride-desc"><span class="ride-cost">$${ride.cost}</span> | Ticket: $${ride.ticketPrice}<br>Size: ${ride.size}x${ride.size}<br>${ride.desc}</span>
+            `;
+            ridesList.appendChild(btn);
+        });
+
+        // Event listeners for tools
+        document.querySelectorAll('.tool-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentTool = btn.dataset.tool;
+            });
+        });
+
+        // Mouse interactions
+        canvas.addEventListener('mousedown', handleMapClick);
+        canvas.addEventListener('mousemove', handleMapHover);
+
+        // Entrance Path (Pre-lay some grass at the door)
+        grid[ENTRANCE_X][ENTRANCE_Y] = 1;
+        grid[ENTRANCE_X+1][ENTRANCE_Y] = 1;
+        grid[ENTRANCE_X][ENTRANCE_Y-1] = 1;
+        grid[ENTRANCE_X+1][ENTRANCE_Y-1] = 1;
+
+        gameLoop();
+    }
+
+    // --- LOGGING ---
+    function addLog(msg, type = 'normal') {
+        const el = document.createElement('div');
+        el.className = 'log-entry ' + type;
+        el.innerText = `> ${msg}`;
+        logDiv.appendChild(el);
+        logDiv.scrollTop = logDiv.scrollHeight;
+        if(logDiv.children.length > 30) logDiv.removeChild(logDiv.firstChild);
+    }
+
+    // --- GAME LOGIC ---
+    function handleMapClick(e) {
+        const rect = canvas.getBoundingClientRect();
+        const x = Math.floor((e.clientX - rect.left) / TILE_SIZE);
+        const y = Math.floor((e.clientY - rect.top) / TILE_SIZE);
+
+        if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return;
+
+        if (currentTool === 'grass') {
+            if (grid[x][y] === 0 && money >= 5) {
+                grid[x][y] = 1;
+                money -= 5;
+            }
+        } else if (currentTool === 'demolish') {
+            if (grid[x][y] === 1) {
+                grid[x][y] = 0; // Remove path
+            } else if (typeof grid[x][y] === 'object' && grid[x][y] !== null) {
+                removeRide(grid[x][y]);
+            }
+        } else if (currentTool === 'repair') {
+            if (typeof grid[x][y] === 'object' && grid[x][y] !== null) {
+                let r = grid[x][y];
+                if (r.broken) {
+                    if (money >= r.type.repairCost) {
+                        money -= r.type.repairCost;
+                        r.broken = false;
+                        addLog(`Repaired ${r.type.name} for $${r.type.repairCost}.`, 'good');
+                    } else {
+                        addLog(`Not enough money to repair ${r.type.name}!`, 'bad');
+                    }
+                }
+            }
+        } else if (currentTool.startsWith('ride_')) {
+            const rideId = currentTool.split('_')[1];
+            const rideType = RIDES[rideId];
+            placeRide(x, y, rideType);
+        }
+        updateUI();
+    }
+
+    let hoverX = -1; let hoverY = -1;
+    function handleMapHover(e) {
+        const rect = canvas.getBoundingClientRect();
+        hoverX = Math.floor((e.clientX - rect.left) / TILE_SIZE);
+        hoverY = Math.floor((e.clientY - rect.top) / TILE_SIZE);
+    }
+
+    function placeRide(x, y, type) {
+        // Check bounds
+        if (x + type.size > COLS || y + type.size > ROWS) return;
+        
+        // Check if area is empty
+        for (let i = 0; i < type.size; i++) {
+            for (let j = 0; j < type.size; j++) {
+                if (grid[x+i][y+j] !== 0) return;
+            }
+        }
+
+        if (money >= type.cost) {
+            money -= type.cost;
+            const newRide = { x, y, type, broken: false, tickTimer: 0 };
+            placedRides.push(newRide);
+            
+            // Mark grid
+            for (let i = 0; i < type.size; i++) {
+                for (let j = 0; j < type.size; j++) {
+                    grid[x+i][y+j] = newRide;
+                }
+            }
+            addLog(`Built ${type.name}!`);
+        } else {
+            addLog("Not enough funds!", "bad");
+        }
+    }
+
+    function removeRide(ride) {
+        placedRides = placedRides.filter(r => r !== ride);
+        for (let i = 0; i < ride.type.size; i++) {
+            for (let j = 0; j < ride.type.size; j++) {
+                grid[ride.x+i][ride.y+j] = 0;
+            }
+        }
+        addLog(`Demolished ${ride.type.name}.`);
+    }
+
+    function updateLogic() {
+        frameCount++;
+
+        // Floating texts logic
+        floatingTexts.forEach(ft => ft.life--);
+        floatingTexts = floatingTexts.filter(ft => ft.life > 0);
+
+        // Guests entering
+        let maxGuests = placedRides.length === 0 ? 0 : (placedRides.length * 8 + 5);
+        if (guests.length < maxGuests && Math.random() < 0.1) {
+            guests.push({
+                x: ENTRANCE_X + (Math.random() > 0.5 ? 1 : 0),
+                y: ENTRANCE_Y,
+                pixelX: (ENTRANCE_X * TILE_SIZE) + 15,
+                pixelY: (ENTRANCE_Y * TILE_SIZE) + 15,
+                color: ['#fff', '#ffaa00', '#00aaff', '#ff00aa', '#aaff00'][Math.floor(Math.random()*5)],
+                state: 'walking',
+                timer: 0,
+                currentRide: null
+            });
+        }
+
+        // Guests moving & riding
+        guests.forEach(g => {
+            if (g.state === 'riding') {
+                g.timer--;
+                if (g.timer <= 0) {
+                    g.state = 'walking';
+                    g.currentRide = null;
+                } else if (g.currentRide) {
+                    // Lock them to the center of the ride while riding
+                    let centerPxX = (g.currentRide.x * TILE_SIZE) + (g.currentRide.type.size * TILE_SIZE)/2;
+                    let centerPxY = (g.currentRide.y * TILE_SIZE) + (g.currentRide.type.size * TILE_SIZE)/2;
+                    g.pixelX += (centerPxX - g.pixelX) * 0.2;
+                    g.pixelY += (centerPxY - g.pixelY) * 0.2;
+                    // Make them jump around inside the ride
+                    g.pixelY += Math.sin(frameCount * 0.5) * 2;
+                }
+                return; // Skip walking logic if riding
+            }
+
+            if (frameCount % 15 === 0) { 
+                let dirs = [ {dx:0,dy:-1}, {dx:0,dy:1}, {dx:-1,dy:0}, {dx:1,dy:0} ];
+                
+                // 1. Check for adjacent working rides to queue up
+                let adjRides = [];
+                dirs.forEach(d => {
+                    let nx = g.x + d.dx;
+                    let ny = g.y + d.dy;
+                    if (nx>=0 && nx<COLS && ny>=0 && ny<ROWS) {
+                        let cell = grid[nx][ny];
+                        if (typeof cell === 'object' && cell !== null && !cell.broken) {
+                            if (!adjRides.includes(cell)) adjRides.push(cell);
+                        }
+                    }
+                });
+
+                if (adjRides.length > 0 && Math.random() < 0.4) {
+                    // Take the ride!
+                    let r = adjRides[Math.floor(Math.random() * adjRides.length)];
+                    g.state = 'riding';
+                    g.currentRide = r;
+                    g.timer = 120; // Ride duration
+                    money += r.type.ticketPrice;
+                    floatingTexts.push({ x: g.pixelX, y: g.pixelY, text: "+$"+r.type.ticketPrice, life: 60 });
+                } else {
+                    // 2. Random walk on grass
+                    let validMoves = dirs.filter(d => {
+                        let nx = g.x + d.dx;
+                        let ny = g.y + d.dy;
+                        return nx>=0 && nx<COLS && ny>=0 && ny<ROWS && grid[nx][ny] === 1;
+                    });
+                    
+                    if (validMoves.length > 0) {
+                        let move = validMoves[Math.floor(Math.random() * validMoves.length)];
+                        g.x += move.dx;
+                        g.y += move.dy;
+                    }
+                }
+            }
+            
+            // Interpolate pixel position while walking
+            if (g.state === 'walking') {
+                g.pixelX += ((g.x * TILE_SIZE + TILE_SIZE/2) - g.pixelX) * 0.2;
+                g.pixelY += ((g.y * TILE_SIZE + TILE_SIZE/2) - g.pixelY) * 0.2;
+            }
+        });
+
+        // Guests leaving randomly if they are back near the door
+        let leaveChance = placedRides.length === 0 ? 0.2 : 0.05;
+        if (Math.random() < leaveChance && guests.length > 0) {
+            let leaverIndex = guests.findIndex(g => g.y >= ENTRANCE_Y - 1 && g.state === 'walking');
+            if (leaverIndex !== -1) guests.splice(leaverIndex, 1);
+        }
+
+        // Ride Logic (Breakdowns)
+        placedRides.forEach(r => {
+            if (!r.broken) {
+                // Breakdown chance
+                if (Math.random() < r.type.breakChance) {
+                    r.broken = true;
+                    // Kick off any guests currently riding this broken ride
+                    guests.forEach(g => {
+                        if (g.currentRide === r) {
+                            g.state = 'walking';
+                            g.currentRide = null;
+                            g.timer = 0;
+                        }
+                    });
+                    addLog(`CRITICAL FAILURE: ${r.type.name} broke down!`, 'bad');
+                }
+            } else {
+                // Lawsuit chance if broken and left alone
+                if (Math.random() < 0.005) {
+                    let penalty = r.type.repairCost * 2;
+                    money -= penalty;
+                    addLog(`LAWSUIT! Guest injured on broken ${r.type.name}. Lost $${penalty}`, 'bad');
+                }
+            }
+        });
+
+        updateUI();
+    }
+
+    function updateUI() {
+        moneyDisplay.innerText = Math.floor(money);
+        guestDisplay.innerText = guests.length;
+        if (money < 0) {
+            moneyDisplay.style.color = 'red';
+        } else {
+            moneyDisplay.style.color = '#00ff00';
+        }
+    }
+
+    // --- DRAWING ---
+    function draw() {
+        // Clear background (Concrete)
+        ctx.fillStyle = '#bbbbcc'; // Hardcoded Hex Color instead of CSS variable
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Draw Grid lines
+        ctx.strokeStyle = '#888899'; // Hardcoded Hex Color
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= COLS; i++) {
+            ctx.beginPath(); ctx.moveTo(i * TILE_SIZE, 0); ctx.lineTo(i * TILE_SIZE, canvas.height); ctx.stroke();
+        }
+        for (let i = 0; i <= ROWS; i++) {
+            ctx.beginPath(); ctx.moveTo(0, i * TILE_SIZE); ctx.lineTo(canvas.width, i * TILE_SIZE); ctx.stroke();
+        }
+
+        // Draw empty state text if no rides
+        if (placedRides.length === 0) {
+            ctx.fillStyle = "rgba(0,0,0,0.3)";
+            ctx.font = "16px 'Press Start 2P'";
+            ctx.textAlign = 'center';
+            ctx.fillText("STORAGE UNIT #404", canvas.width / 2, canvas.height / 2 - 30);
+            
+            ctx.font = "10px 'Press Start 2P'";
+            ctx.fillText("1. Lay fake grass from the door", canvas.width / 2, canvas.height / 2 + 10);
+            ctx.fillText("2. Build sketchy rides", canvas.width / 2, canvas.height / 2 + 30);
+            ctx.fillText("3. Profit (before lawsuits)", canvas.width / 2, canvas.height / 2 + 50);
+            ctx.textAlign = 'left'; // reset
+        }
+
+        // Draw Entrance Text
+        ctx.fillStyle = "rgba(0,0,0,0.5)";
+        ctx.font = "10px 'Press Start 2P'";
+        ctx.textAlign = 'center';
+        ctx.fillText("GARAGE DOOR", (ENTRANCE_X * TILE_SIZE) + TILE_SIZE, (ENTRANCE_Y * TILE_SIZE) + 25);
+        ctx.textAlign = 'left'; // reset
+
+        // Draw Grass & Rides
+        for (let x = 0; x < COLS; x++) {
+            for (let y = 0; y < ROWS; y++) {
+                if (grid[x][y] === 1) {
+                    // Fake Grass Checkerboard
+                    ctx.fillStyle = ((x + y) % 2 === 0) ? '#2d8a2d' : '#247324'; // Hardcoded Hex
+                    ctx.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                }
+            }
+        }
+
+        // Draw Rides
+        placedRides.forEach(r => {
+            let px = r.x * TILE_SIZE;
+            let py = r.y * TILE_SIZE;
+            let sizePx = r.type.size * TILE_SIZE;
+
+            ctx.fillStyle = r.broken ? '#555' : r.type.color;
+            ctx.fillRect(px + 2, py + 2, sizePx - 4, sizePx - 4);
+            
+            // Border
+            ctx.strokeStyle = r.broken ? '#ff0000' : '#fff';
+            ctx.lineWidth = r.broken ? 4 : 2;
+            ctx.strokeRect(px + 2, py + 2, sizePx - 4, sizePx - 4);
+
+            // Animate ride icon if working and someone is riding it
+            let animOffset = 0;
+            if (!r.broken && guests.some(g => g.currentRide === r)) {
+                animOffset = Math.sin(frameCount * 0.3) * 6;
+            }
+
+            // Icon
+            ctx.fillStyle = '#fff';
+            ctx.font = `${sizePx/2}px Arial`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(r.type.icon, px + sizePx/2, py + sizePx/2 + animOffset);
+
+            if (r.broken) {
+                // Smoke effect
+                ctx.fillStyle = `rgba(50, 50, 50, ${Math.random() * 0.5 + 0.5})`;
+                ctx.beginPath();
+                ctx.arc(px + sizePx/2 + (Math.random()*10-5), py + 10, Math.random()*10 + 5, 0, Math.PI*2);
+                ctx.fill();
+                
+                // Warning symbol
+                ctx.fillStyle = '#ff0000';
+                ctx.font = '16px "Press Start 2P"';
+                ctx.fillText("!", px + sizePx/2, py + 10);
+            }
+        });
+
+        // Draw Guests
+        guests.forEach(g => {
+            // If walking, draw normally. If riding, draw slightly transparent and layered
+            ctx.globalAlpha = g.state === 'riding' ? 0.8 : 1.0;
+            ctx.fillStyle = g.color;
+            ctx.fillRect(g.pixelX - 4, g.pixelY - 4, 8, 8); // Guests are bigger
+            ctx.fillStyle = '#000'; // eyes
+            ctx.fillRect(g.pixelX - 2, g.pixelY - 2, 2, 2);
+            ctx.fillRect(g.pixelX + 2, g.pixelY - 2, 2, 2);
+            ctx.globalAlpha = 1.0;
+        });
+
+        // Draw Floating Texts
+        ctx.font = "10px 'Press Start 2P'";
+        ctx.textAlign = 'center';
+        floatingTexts.forEach(ft => {
+            ctx.fillStyle = `rgba(0, 255, 0, ${ft.life / 60})`;
+            ctx.fillText(ft.text, ft.x, ft.y - (60 - ft.life) * 0.5);
+        });
+        ctx.textAlign = 'left';
+
+        // Hover Effect
+        if (hoverX >= 0 && hoverX < COLS && hoverY >= 0 && hoverY < ROWS) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            let size = 1;
+            if (currentTool.startsWith('ride_')) {
+                let rideId = currentTool.split('_')[1];
+                size = RIDES[rideId].size;
+                
+                // Check valid placement
+                let valid = true;
+                if (hoverX + size > COLS || hoverY + size > ROWS) valid = false;
+                else {
+                    for(let i=0; i<size; i++) {
+                        for(let j=0; j<size; j++) {
+                            if(grid[hoverX+i][hoverY+j] !== 0) valid = false;
+                        }
+                    }
+                }
+                ctx.fillStyle = valid ? 'rgba(0, 255, 0, 0.4)' : 'rgba(255, 0, 0, 0.4)';
+            }
+            ctx.fillRect(hoverX * TILE_SIZE, hoverY * TILE_SIZE, TILE_SIZE * size, TILE_SIZE * size);
+        }
+    }
+
+    function gameLoop() {
+        updateLogic();
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    // Start
+    window.onload = init;
+
+</script>
+</body>
+</html>
+
+
